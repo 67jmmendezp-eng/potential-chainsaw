@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: vidacontigo-backend
+    runtime: node
+    rootDir: server
+    buildCommand: "echo ready"
+    startCommand: "node server.js"
+    healthCheckPath: /health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen
+      - key: GEMINI_FALLBACK_MODELS
+        value: gemini-3.5-flash,gemini-3.5-flash-lite,gemini-flash-latest
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false

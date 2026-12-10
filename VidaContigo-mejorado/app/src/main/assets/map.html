@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #e8f3ed; font-family: sans-serif; }
+    .fallback { display: none; padding: 24px; text-align: center; color: #14342B; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="fallback" class="fallback">Mapa sin conexión en este momento. Usa la lista inferior o pulsa «Abrir en Google Maps».</div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    let map = null;
+    let userMarker = null;
+    let placeLayer = null;
+
+    function initMap(lat, lng) {
+      if (typeof L === 'undefined') {
+        document.getElementById('map').style.display = 'none';
+        document.getElementById('fallback').style.display = 'block';
+        return false;
+      }
+      if (!map) {
+        map = L.map('map', { zoomControl: true }).setView([lat, lng], 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap'
+        }).addTo(map);
+        placeLayer = L.layerGroup().addTo(map);
+      }
+      return true;
+    }
+
+    window.updateMap = function(userLat, userLng, placesJson, focusLat, focusLng) {
+      if (!initMap(userLat, userLng)) return;
+      if (userMarker) map.removeLayer(userMarker);
+      userMarker = L.circleMarker([userLat, userLng], {
+        radius: 9,
+        fillColor: '#0E6B4E',
+        color: '#ffffff',
+        weight: 3,
+        opacity: 1,
+        fillOpacity: 1
+      }).addTo(map).bindPopup('<b>Tu ubicación</b>');
+
+      placeLayer.clearLayers();
+      let places = [];
+      try { places = JSON.parse(placesJson || '[]'); } catch(e) {}
+      places.forEach(function(p) {
+        const m = L.marker([p.lat, p.lng]).addTo(placeLayer);
+        m.bindPopup('<b>' + (p.name || '') + '</b><br/>' + (p.address || ''));
+        m.on('click', function() {
+          if (window.VidaMapBridge) window.VidaMapBridge.onSelectPlace(String(p.id));
+        });
+      });
+
+      if (focusLat && focusLng) {
+        map.setView([focusLat, focusLng], 16, { animate: true });
+      } else if (places.length > 0) {
+        const bounds = L.latLngBounds([[userLat, userLng]]);
+        places.slice(0, 8).forEach(p => bounds.extend([p.lat, p.lng]));
+        map.fitBounds(bounds.pad(0.2));
+      } else {
+        map.setView([userLat, userLng], 15);
+      }
+    };
+
+    initMap(40.4168, -3.7038);
+  </script>
+</body>
+</html>
