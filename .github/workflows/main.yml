@@ -1,0 +1,146 @@
+
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compilar VidaContigo
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Localizar proyecto Android
+        id: find
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Buscando archivos del proyecto..."
+
+          PROJECT=""
+
+          while IFS= read -r FILE; do
+            APP_DIR="$(dirname "$FILE")"
+            CANDIDATE="$(dirname "$APP_DIR")"
+
+            if [ -f "$CANDIDATE/settings.gradle.kts" ] || \
+               [ -f "$CANDIDATE/settings.gradle" ]; then
+              PROJECT="$(realpath "$CANDIDATE")"
+              break
+            fi
+          done < <(
+            find . -type f \
+              \( -path '*/app/build.gradle.kts' -o \
+                 -path '*/app/build.gradle' \) \
+              -not -path '*/.gradle/*' \
+              -not -path '*/build/*' \
+              -not -path '*/node_modules/*' | sort
+          )
+
+          if [ -z "$PROJECT" ]; then
+            echo "::error::No se ha encontrado el proyecto Android."
+
+            echo "Archivos encontrados:"
+            find . -maxdepth 5 -type f | head -150
+
+            echo "Directorios encontrados:"
+            find . -maxdepth 4 -type d | head -80
+
+            echo "Comprueba que has subido los archivos descomprimidos del proyecto y no solamente el ZIP."
+
+            exit 1
+          fi
+
+          echo "Proyecto localizado: $PROJECT"
+          echo "dir=$PROJECT" >> "$GITHUB_OUTPUT"
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar Android SDK 35
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+          yes | sdkmanager --licenses || true
+
+      - name: Instalar Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Verificar proyecto
+        working-directory: ${{ steps.find.outputs.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Java:"
+          java -version
+
+          echo "Gradle:"
+          gradle --version
+
+          echo "Archivos Gradle:"
+          ls -la
+
+          echo "Módulos:"
+          gradle projects --no-daemon
+
+      - name: Compilar APK Debug
+        working-directory: ${{ steps.find.outputs.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          gradle clean :app:assembleDebug \
+            --no-daemon \
+            --stacktrace
+
+      - name: Comprobar APK
+        id: check
+        working-directory: ${{ steps.find.outputs.dir }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "::error::No se ha generado el APK."
+
+            find app/build/outputs -type f || true
+
+            exit 1
+          fi
+
+          echo "APK generado correctamente."
+          ls -lh "$APK"
+
+      - name: Guardar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VidaContigo-APK
+          path: ${{ steps.find.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
